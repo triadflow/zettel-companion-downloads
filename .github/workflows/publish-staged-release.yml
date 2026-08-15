@@ -33,8 +33,12 @@ jobs:
           tag="$(jq -r .releaseTag release/release.json)"
           version="$(jq -r .version release/release.json)"
           commit="$(jq -r .sourceCommit release/release.json)"
+          notes="$(jq -r .releaseNotes release/release.json)"
           test "$tag" = "tester-v$version"
           test "$commit" != "null"
+          test -n "$notes"
+          test "$(jq -r .version release/latest.json)" = "$version"
+          test "$(jq -r .notes release/latest.json)" = "$notes"
           while IFS=$'\t' read -r file checksum; do
             test -f "release/$file"
             test "$(shasum -a 256 "release/$file" | awk '{print $1}')" = "$checksum"
@@ -59,10 +63,20 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t assets < <(jq -r '.assets[].file | "release/" + .' release/release.json)
+          {
+            echo "## UNNOTARIZED TESTER BUILD"
+            echo
+            echo "Apple has not notarized this build. It is for trusted testers only."
+            echo
+            jq -r .releaseNotes release/release.json
+            echo
+            echo "Private source commit: ${{ steps.release.outputs.commit }}."
+            echo "Use the DMG for the first install. Later updates use the ZETTEL-signed archive."
+          } > release/github-notes.md
           gh release create "${{ steps.release.outputs.tag }}" "${assets[@]}" \
             --target main \
             --title "ZETTEL Companion ${{ steps.release.outputs.version }} — UNNOTARIZED TESTER BUILD" \
-            --notes "UNNOTARIZED TESTER BUILD. Apple has not notarized this build. Private source commit: ${{ steps.release.outputs.commit }}. Use the DMG for the first install. Later updates use the ZETTEL-signed archive." \
+            --notes-file release/github-notes.md \
             --latest
 
       - name: Remove the staging branch after publication
