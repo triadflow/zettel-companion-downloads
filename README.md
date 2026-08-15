@@ -6,7 +6,10 @@ does not contain the private application source or user vault data.
 Tester builds are signed with the ZETTEL Tauri update key. Apple has not signed
 or notarized them. Use them only for invited testing.
 
-- Use the DMG for the first manual installation.
+- For the first installation, open the latest release and download only the
+  file that ends in `.dmg`.
+- Do not download the source archives, `.app.tar.gz`, `.sig`, or `.json` files.
+  These files support automatic updates and release checks.
 - The installed Companion reads `releases/latest/download/latest.json`.
 - Later updates use the signed `.app.tar.gz` archive.
 

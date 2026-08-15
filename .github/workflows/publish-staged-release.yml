@@ -78,15 +78,24 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t assets < <(jq -r '.assets[].file | "release/" + .' release/release.json)
+          dmg="$(jq -r '.assets[].file | select(endswith(".dmg"))' release/release.json)"
+          test -n "$dmg"
           {
             echo "## UNNOTARIZED TESTER BUILD"
             echo
             echo "Apple has not notarized this build. It is for trusted testers only."
             echo
+            echo "## First installation"
+            echo
+            echo "Open **Assets** and download \`$dmg\`. This DMG is the only file that a new tester needs."
+            echo
+            echo "Do not download the source archives, \`.app.tar.gz\`, \`.sig\`, or \`.json\` files. The Companion and GitHub use these files for automatic updates and release checks."
+            echo
+            echo "If the Companion is already installed, use its Updates page. You do not need to download a release file manually."
+            echo
             jq -r .releaseNotes release/release.json
             echo
             echo "Private source commit: ${{ steps.release.outputs.commit }}."
-            echo "Use the DMG for the first install. Later updates use the ZETTEL-signed archive."
           } > release/github-notes.md
           gh release create "${{ steps.release.outputs.tag }}" "${assets[@]}" \
             --target main \
