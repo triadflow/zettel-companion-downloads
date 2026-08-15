@@ -34,6 +34,7 @@ jobs:
           version="$(jq -r .version release/release.json)"
           commit="$(jq -r .sourceCommit release/release.json)"
           notes="$(jq -r .releaseNotes release/release.json)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$tag" = "tester-v$version"
           test "$commit" != "null"
           test -n "$notes"
@@ -47,13 +48,27 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
 
-      - name: Refuse an existing tester version
+      - name: Refuse an existing or older tester version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view "${{ steps.release.outputs.tag }}" >/dev/null 2>&1; then
             echo "Release ${{ steps.release.outputs.tag }} already exists."
             exit 1
+          fi
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [ -n "$latest_tag" ]; then
+            case "$latest_tag" in
+              tester-v[0-9]*.[0-9]*.[0-9]*) ;;
+              *) echo "The latest release does not use a tester semantic version."; exit 1 ;;
+            esac
+            current_version="${latest_tag#tester-v}"
+            candidate_version="${{ steps.release.outputs.version }}"
+            newest="$(printf '%s\n%s\n' "$current_version" "$candidate_version" | sort -V | tail -n 1)"
+            if [ "$candidate_version" = "$current_version" ] || [ "$newest" != "$candidate_version" ]; then
+              echo "Tester version $candidate_version is not newer than $current_version."
+              exit 1
+            fi
           fi
 
       - name: Publish the tester release
