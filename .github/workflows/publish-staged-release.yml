@@ -1,0 +1,71 @@
+name: publish staged tester release
+
+on:
+  push:
+    branches: [incoming]
+    paths:
+      - "release/**"
+
+concurrency:
+  group: tester-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Verify and publish the staged files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the staged release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Verify the staging contract and checksums
+        id: release
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(jq -r .schemaVersion release/release.json)" = "1"
+          test "$(jq -r .trust release/release.json)" = "unnotarized-preview"
+          test "$(jq -r .repository release/release.json)" = "$GITHUB_REPOSITORY"
+          tag="$(jq -r .releaseTag release/release.json)"
+          version="$(jq -r .version release/release.json)"
+          commit="$(jq -r .sourceCommit release/release.json)"
+          test "$tag" = "tester-v$version"
+          test "$commit" != "null"
+          while IFS=$'\t' read -r file checksum; do
+            test -f "release/$file"
+            test "$(shasum -a 256 "release/$file" | awk '{print $1}')" = "$checksum"
+          done < <(jq -r '.assets[] | [.file, .sha256] | @tsv' release/release.json)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Refuse an existing tester version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.release.outputs.tag }}" >/dev/null 2>&1; then
+            echo "Release ${{ steps.release.outputs.tag }} already exists."
+            exit 1
+          fi
+
+      - name: Publish the tester release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t assets < <(jq -r '.assets[].file | "release/" + .' release/release.json)
+          gh release create "${{ steps.release.outputs.tag }}" "${assets[@]}" \
+            --target main \
+            --title "ZETTEL Companion ${{ steps.release.outputs.version }} — UNNOTARIZED TESTER BUILD" \
+            --notes "UNNOTARIZED TESTER BUILD. Apple has not notarized this build. Private source commit: ${{ steps.release.outputs.commit }}. Use the DMG for the first install. Later updates use the ZETTEL-signed archive." \
+            --latest
+
+      - name: Remove the staging branch after publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/incoming"
